@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Yoroi Batch Signer Local</title>
+</head>
+<body>
+<h2>Yoroi Batch Signer (Local)</h2>
+
+<p>Mỗi dòng nhập dạng: <strong>address|message</strong></p>
+<textarea id="input" rows="12" cols="80" placeholder="addr1...|Message here"></textarea><br><br>
+
+<button id="start">Start Signing</button>
+<button id="download" disabled>Download CSV</button>
+
+<h3>Output / Logs</h3>
+<pre id="log"></pre>
+
+<script>
+async function enableYoroiSafe() {
+    if (!window.cardano) {
+        alert("Không tìm thấy Yoroi! Hãy cài Yoroi extension và mở bằng Chrome/Edge/Firefox.");
+        throw new Error("Yoroi not found");
+    }
+    if (!window.cardano.yoroi) {
+        alert("Yoroi extension không kết nối với trang này. Mở Yoroi và kết nối site.");
+        throw new Error("Yoroi not enabled for this site");
+    }
+    return await window.cardano.yoroi.enable();
+}
+
+async function signMessage(api, address, message) {
+    const encoder = new TextEncoder();
+    return await api.signData(address, encoder.encode(message));
+}
+
+function downloadCSV(data) {
+    const csvContent = "data:text/csv;charset=utf-8,"
+        + "address,message,signature\n"
+        + data.map(e => `${e.address},"${e.message.replace(/"/g,'""')}",${e.signature}`).join("\n");
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement("a");
+    link.setAttribute("href", encodedUri);
+    link.setAttribute("download", "yoroi_signed_messages.csv");
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+}
+
+document.getElementById("start").onclick = async () => {
+    const logEl = document.getElementById("log");
+    logEl.textContent = "";
+
+    let api;
+    try {
+        api = await enableYoroiSafe();
+    } catch(err) {
+        logEl.textContent = "❌ " + err;
+        return;
+    }
+
+    const lines = document.getElementById("input").value.split("\n")
+        .map(l => l.trim())
+        .filter(l => l.length > 0);
+
+    const results = [];
+
+    for (let i = 0; i < lines.length; i++) {
+        const parts = lines[i].split("|");
+        if(parts.length < 2){
+            logEl.textContent += `❌ Line ${i+1} format invalid. Use address|message\n`;
+            continue;
+        }
+        const address = parts[0].trim();
+        const message = parts.slice(1).join("|").trim();
+
+        logEl.textContent += `Signing ${i+1}/${lines.length}: ${address}\n`;
+        try {
+            const signed = await signMessage(api, address, message);
+            results.push({
+                address: address,
+                message: message,
+                signature: signed.signature
+            });
+            logEl.textContent += `✔ Success\nSignature: ${signed.signature}\n\n`;
+        } catch(err){
+            logEl.textContent += `❌ Error: ${err}\n\n`;
+        }
+    }
+
+    if(results.length > 0){
+        document.getElementById("download").disabled = false;
+        window.signedResults = results; // Lưu tạm để download
+    } else {
+        document.getElementById("download").disabled = true;
+    }
+
+    logEl.textContent += "===== DONE =====\n";
+};
+
+document.getElementById("download").onclick = () => {
+    if(window.signedResults){
+        downloadCSV(window.signedResults);
+    }
+};
+</script>
+</body>
+</html>
